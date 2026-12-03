@@ -106,3 +106,8 @@ dist
 # Pure library, do not lock anything
 yarn.lock
 package.lock
+pnpm-lock.yaml
+
+# Nuxt
+.output
+.data

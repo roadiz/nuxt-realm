@@ -1,183 +1,190 @@
 # nuxt-realm
-Roadiz realm authentication with Nuxt
+
+Roadiz realm authentication with Nuxt (3.16+ and 4).
+
+Roadiz realms protect content with a password (`PasswordQuery` scheme) or a user JWT (`Bearer` scheme).
+This module keeps the credentials in a sealed, `httpOnly` session cookie (h3 `useSession`): they never reach the browser JavaScript.
+
+- Server side, the protected content is rendered directly: the credentials are added to the Roadiz API requests made during the SSR.
+- Client side, the Roadiz API requests of a protected page go through a proxy endpoint of the module, which adds the credentials.
+- A response rendered with a realm session is sent with `Cache-Control: private, no-cache, no-store, must-revalidate`.
+
+## Setup
+
+```bash
+pnpm add @roadiz/nuxt-realm
+```
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+    modules: ['@roadiz/nuxt-realm'],
+    realm: {
+        // Roadiz API URL, `/api` prefix included (NUXT_REALM_API_URL)
+        apiUrl: 'https://api.example.com/api',
+    },
+})
+```
+
+```dotenv
+NUXT_REALM_API_URL=https://api.example.com/api
+# Seals the session cookie: at least 32 characters (a random one is used in development when empty)
+NUXT_REALM_SESSION_PASSWORD=
+# Optional, sent as X-Api-Key by the server
+NUXT_REALM_API_KEY=
+```
+
+### Options
+
+| Option              | Default         | Description                                                                 |
+|---------------------|-----------------|-----------------------------------------------------------------------------|
+| `apiUrl`            | `''`            | Roadiz API URL, `/api` prefix included. Server only. `NUXT_REALM_API_URL`   |
+| `apiKey`            | `''`            | Sent as `X-Api-Key` with the server requests. `NUXT_REALM_API_KEY`          |
+| `apiHeaders`        | `{}`            | Other headers sent with the server requests to the API.                    |
+| `tokenEndpoint`     | `'/token'`      | JWT endpoint (`Bearer` scheme), relative to `apiUrl`.                       |
+| `userEndpoint`      | `'/users/me'`   | Authenticated user endpoint (`Bearer` scheme), relative to `apiUrl`.        |
+| `routePrefix`       | `'/api/_realm'` | Prefix of the module endpoints.                                             |
+| `session.name`      | `'roadiz-realm'`| Session cookie name.                                                        |
+| `session.password`  | `''`            | Seals the session cookie, 32 characters min. `NUXT_REALM_SESSION_PASSWORD`  |
+| `session.maxAge`    | `0`             | Session lifetime in seconds. `0`: until the browser closes.                 |
+| `componentName`     | `'RoadizRealm'` | Name of the realm component.                                                |
 
 ## Usage
 
-`yarn add @roadiz/nuxt-realm`
+### 1. Add the credentials to the Roadiz requests
 
-### Configuration
+Call `useRoadizRealmRequest()` where your Roadiz fetch instance is created, then its `onRequest` **last** in the `onRequest` hook.
+Only requests with a relative URL (resolved with `baseURL`) are handled.
 
-Add module in you `nuxt.config.js` file
+```ts
+// composables/use-roadiz-fetch-factory.ts
+export function useRoadizFetchFactory() {
+    const realmRequest = useRoadizRealmRequest()
 
-```js
-// nuxt.config.js
-buildModules: [
-    '@roadiz/nuxt-realm'
-]
+    return $fetch.create({
+        baseURL: useApiUrl(),
+        onRequest(context) {
+            // locale, preview token...
+
+            realmRequest.onRequest(context)
+        },
+    })
+}
 ```
 
-### Bearer authentication
+### 2. Provide the realm of the page
 
-This module use Nuxt auth module https://auth.nuxtjs.org for bearer authentication.  
-`$auth` is automatically injected by this module, and it'll be used for handling user authentication.  
-It must be installed and setup before using it.
+`<RoadizRealm>` is renderless: it provides the realm of a web response to its descendants and exposes its state to its default slot.
+
+```vue
+<template>
+    <RoadizRealm
+        v-slot="{ realm, isAuthenticated }"
+        :response="webResponse"
+    >
+        <main>
+            <RealmForm v-if="realm?.behaviour === 'hide_blocks' && !isAuthenticated" />
+            <BlockFactory v-else :blocks="webResponse.blocks" />
+        </main>
+    </RoadizRealm>
+</template>
+```
+
+| Prop       | Description                                                                         |
+|------------|-------------------------------------------------------------------------------------|
+| `response` | The Roadiz web response of the page.                                                |
+| `path`     | Page path, as passed to `/web_response_by_path`. Defaults to the route path.        |
+| `dataKeys` | Keys of the data to refresh once authenticated (`refreshNuxtData`). Defaults to all.|
+
+Slot props: `realm`, `isAuthenticated`, `hasPassword`, `loggedIn`, `isPasswordScheme`, `isBearerScheme`.
+
+`useRoadizRealmProvider(response, { path, dataKeys })` does the same from a `<script setup>`.
+
+### 3. Authenticate
+
+Any descendant reads the realm with `useRoadizRealm()`:
+
+```ts
+const {
+    realm, // ComputedRef<RoadizSecureRealm | undefined>
+    isPasswordScheme,
+    isBearerScheme,
+    hasPassword, // a password is stored for this realm
+    loggedIn, // a user is authenticated
+    isAuthenticated, // credentials are stored and the content is not hidden anymore
+    authWithPassword, // (password) => Promise<void>, rejects on a wrong password
+    login, // ({ username, password }) => Promise<void>, rejects on wrong credentials
+    logout, // () => Promise<void>
+    refresh, // () => Promise<void>
+} = useRoadizRealm()
+```
+
+#### Password (`PasswordQuery` scheme)
+
+```vue
+<script setup lang="ts">
+const { authWithPassword } = useRoadizRealm()
+const password = ref('')
+
+function submit() {
+    return authWithPassword(password.value)
+}
+</script>
+```
+
+The password is checked against the web response of the page, stored in the session, then the page data is fetched again.
+On another page of the same realm (i.e. a child page), the stored password is sent automatically after the first load.
+
+#### User (`Bearer` scheme)
+
+```ts
+const { login, logout } = useRoadizRealm()
+
+await login({ username, password })
+```
+
+`useRoadizRealmSession()` gives access to the session outside of a realm: `loggedIn`, `login()`, `logout()`, `fetchUser()`.
+
+## Endpoints
+
+| Route                         | Description                                                            |
+|-------------------------------|------------------------------------------------------------------------|
+| `GET /api/_realm/session`     | Public session state (no credentials).                                 |
+| `POST /api/_realm/password`   | `{ path, password }`: checks and stores a realm password.              |
+| `POST /api/_realm/attach`     | `{ path, realmId }`: sends stored credentials with another page.       |
+| `POST /api/_realm/login`      | `{ username, password }`: gets and stores a user JWT.                  |
+| `POST /api/_realm/logout`     | Forgets the user JWT. The realm passwords are kept.                    |
+| `GET /api/_realm/user`        | Authenticated Roadiz user.                                             |
+| `/api/_realm/proxy/**`        | Roadiz API proxy, for the page given by the `x-roadiz-realm-path` header.|
+
+## HTTP cache
+
+A response rendered with a realm session, and every proxy response, is sent as `private`.
+The anonymous responses don't get any session cookie, so they stay cacheable.
+
+If a reverse proxy (Varnish...) caches the pages, it must not serve a cached page to a request carrying the session cookie (`roadiz-realm`) nor cache the response to such a request.
+With [`@rezo-zero/nuxt-cache-control`](https://github.com/rezozero/nuxt-cache-control), add the cookie to `noCacheCookies`.
+
+## Limits
+
+- The session is a cookie (4 KB max): only the last 20 protected page paths are kept, a page dropped from the list is attached again on its next visit.
+- The JWT is not refreshed: once expired (401), it is forgotten and the user must log in again.
+- The `deny` behaviour (the API answers 401 / 403 to the web response) is not handled.
+
+## Migrating from 0.x (Nuxt 2)
+
+- `@nuxtjs/auth-next` is not used anymore: remove the `roadiz` strategy, the auth provider and the i18n plugin.
+- `<roadiz-realm>` keeps its name and slot props. The `realm`, `realmAuthWithPassword`, `realmHasPassword`, `realmIsBearerScheme`, `realmIsPasswordScheme` and `realmIsAuthenticated` injections are replaced with `useRoadizRealm()`.
+- `$auth.loginWith('roadiz', { data })` becomes `useRoadizRealm().login(data)`, `$auth.loggedIn` becomes `useRoadizRealm().loggedIn`.
+- The `$roadiz` axios interceptor is replaced with `useRoadizRealmRequest()` in your fetch instance.
+
+## Development
 
 ```bash
-yarn add --exact @nuxtjs/auth-next
-yarn add @nuxtjs/axios
-```
-
-```js
-// nuxt.config.js
-{
-    modules: [
-        '@nuxtjs/axios',
-        '@nuxtjs/auth-next'
-    ], 
-    auth: {
-        strategies: {
-            roadiz: {
-                provider: require.resolve('./node_modules/@roadiz/nuxt-realm/dist/auth-provider.js'), 
-                baseURL: 'https://api.example.com' // optional
-            }
-        },
-        // i18n (optional)
-        plugins: [require.resolve('./node_modules/@roadiz/nuxt-realm/dist/auth-i18n.js')]
-    }
-}
-```
-
-### The RoadizRealm component
-
-The module comes with a built-in component `<RoadizRealm>` for display a Roadiz realm.  
-It's a renderless component, it can wrap only one root component.
-
-```vue
-<template>
-    <roadiz-realm :response="myRoadizWebResponse">
-      <div> // or any other tag / component
-        // ... 
-      </div>
-    </roadiz-realm>
-</template>
-```
-
-This component provides methods and properties for handling realm state.
-
-```ts
-export interface RoadizRealmProvide {
-    realm?: RoadizSecureRealm // active realm
-    realmAuthWithPassword(password: string): Promise<void> // authenticate with password
-    realmHasPassword(): boolean // is there already a filled password for this realm
-    realmIsBearerScheme: boolean // bearer authentication scheme 
-    realmIsPasswordScheme: boolean // plain password authentication scheme 
-    realmIsAuthenticated(): boolean // is the current realm already authenticated (with user for bearer scheme or password for password scheme) 
-}
-```
-
-These methods and properties can be injected into any child component.
-
-#### Active realm
-
-```ts
-export default Vue.extend({
-    inject: ['realm'],
-})
-```
-
-#### Testing authentication scheme
-
-```vue
-<template>
-    <login-form v-if="realmIsBearerScheme && !$auth.loggedIn" />
-</template>
-```
-
-```ts
-export default Vue.extend({
-    inject: ['realmIsBearerScheme'],
-})
-```
-
-
-#### Authenticate with plain password (password scheme)
-
-```vue
-<template>
-    <form @submit="submit">
-      <input type="password" v-model="password" />
-      // ...
-    </form>
-</template>
-```
-
-```ts
-export default Vue.extend({
-    inject: ['realmAuthWithPassword'],
-    data() {
-        return {
-            password: ''
-        }
-    },
-    methods: {
-        submit(event: Event) {
-            event.preventDefault()
-            
-            this.realmAuthWithPassword(this.password)
-        }
-    }
-})
-```
-
-### Testing if active realm has a stored password
-
-```vue
-<template>
-    <password-form v-if="!hasPassword" />
-</template>
-```
-
-```ts
-export default Vue.extend({
-    inject: ['realmHasPassword'],
-
-    computed: {
-        hasPassword(): boolean {
-            return this.realmHasPassword() // use a computed prop with a getter for using data reactivity
-        }
-    }
-})
-```
-
-
-#### Authenticate with user (bearer scheme)
-
-```vue
-<template>
-    <form @submit="submit">
-      <input type="username" v-model="login.username" />
-      <input type="password" v-model="login.password" />
-      // ...
-    </form>
-</template>
-```
-
-```ts
-export default Vue.extend({
-    data() {
-        return {
-            login: {
-                username: '',
-                password: ''
-            }
-        }
-    },
-    methods: {
-        submit(event: Event) {
-            event.preventDefault()
-
-            this.$auth.loginWith('roadiz', { data: this.login })
-        }
-    }
-})
+pnpm install
+pnpm dev:prepare
+pnpm dev # playground
+pnpm lint
+pnpm test
+pnpm test:types
 ```

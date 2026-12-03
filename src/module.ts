@@ -1,22 +1,150 @@
-import { resolve, join } from 'path'
-import { Module } from '@nuxt/types'
+import { randomBytes } from 'node:crypto'
+import { addComponent, addImports, addPlugin, addServerHandler, addServerPlugin, createResolver, defineNuxtModule, useLogger } from '@nuxt/kit'
+import { defu } from 'defu'
+import { joinURL } from 'ufo'
 
-const realmModule: Module = function () {
-    const { nuxt, addPlugin } = this
-    const runtimeDir = resolve(__dirname)
-
-    addPlugin({
-        src: resolve(__dirname, './plugin.js'),
-        fileName: 'roadiz/plugins/realm.js',
-    })
-
-    nuxt.hook('components:dirs', (dirs: Record<string, unknown>[]) => {
-        dirs.push({
-            path: join(runtimeDir, 'RoadizRealm'),
-        })
-    })
+export interface ModuleOptions {
+    /**
+     * Roadiz API URL, `/api` prefix included (i.e. `https://api.example.com/api`). Server only.
+     * @env NUXT_REALM_API_URL
+     */
+    apiUrl: string
+    /**
+     * Roadiz API key, sent as `X-Api-Key` with the server requests.
+     * @env NUXT_REALM_API_KEY
+     */
+    apiKey: string
+    /** Other headers sent with the server requests to the Roadiz API. */
+    apiHeaders: Record<string, string>
+    /** JWT endpoint (`Bearer` scheme), relative to `apiUrl`. */
+    tokenEndpoint: string
+    /** Authenticated user endpoint (`Bearer` scheme), relative to `apiUrl`. */
+    userEndpoint: string
+    /** Prefix of the module endpoints (session, login, proxy...). */
+    routePrefix: string
+    session: {
+        /** Session cookie name. */
+        name: string
+        /**
+         * Password sealing the session cookie, at least 32 characters. A random one is used in development when empty.
+         * @env NUXT_REALM_SESSION_PASSWORD
+         */
+        password: string
+        /** Session lifetime, in seconds. Defaults to the browser session. */
+        maxAge: number
+    }
+    /** Name of the realm component. */
+    componentName: string
 }
 
-module.exports.meta = require('../package.json')
+export * from './runtime/types'
 
-export default realmModule
+export default defineNuxtModule<ModuleOptions>({
+    meta: {
+        name: '@roadiz/nuxt-realm',
+        configKey: 'realm',
+        compatibility: {
+            nuxt: '>=3.16.0',
+        },
+    },
+    defaults: {
+        apiUrl: '',
+        apiKey: '',
+        apiHeaders: {},
+        tokenEndpoint: '/token',
+        userEndpoint: '/users/me',
+        routePrefix: '/api/_realm',
+        session: {
+            name: 'roadiz-realm',
+            password: '',
+            maxAge: 0,
+        },
+        componentName: 'RoadizRealm',
+    },
+    setup(options, nuxt) {
+        const resolver = createResolver(import.meta.url)
+        const logger = useLogger('nuxt-realm')
+        const runtimeConfig = nuxt.options.runtimeConfig
+
+        runtimeConfig.realm = defu(runtimeConfig.realm, {
+            apiUrl: options.apiUrl,
+            apiKey: options.apiKey,
+            apiHeaders: options.apiHeaders,
+            tokenEndpoint: options.tokenEndpoint,
+            userEndpoint: options.userEndpoint,
+            session: options.session,
+        })
+        runtimeConfig.public.realm = defu(runtimeConfig.public.realm, {
+            routePrefix: options.routePrefix,
+        })
+
+        if (nuxt.options.dev && !runtimeConfig.realm.session.password && !process.env.NUXT_REALM_SESSION_PASSWORD) {
+            runtimeConfig.realm.session.password = randomBytes(32).toString('hex')
+            logger.warn('No session password (NUXT_REALM_SESSION_PASSWORD): using a random one, the realm sessions end when the server restarts.')
+        }
+
+        // App
+        addImports([
+            { name: 'useRoadizRealm', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
+            { name: 'useRoadizRealmProvider', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
+            { name: 'ROADIZ_REALM_KEY', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
+            { name: 'useRoadizRealmSession', from: resolver.resolve('./runtime/composables/use-roadiz-realm-session') },
+            { name: 'useRoadizRealmRequest', from: resolver.resolve('./runtime/composables/use-roadiz-realm-request') },
+        ])
+        addComponent({
+            name: options.componentName,
+            filePath: resolver.resolve('./runtime/components/RoadizRealm'),
+        })
+        addPlugin({
+            src: resolver.resolve('./runtime/plugins/realm-state.server'),
+            mode: 'server',
+        })
+
+        // Server
+        addServerHandler({
+            middleware: true,
+            handler: resolver.resolve('./runtime/server/middleware/realm-session'),
+        })
+        addServerPlugin(resolver.resolve('./runtime/server/plugins/realm-cache-control'))
+
+        const endpoints = [
+            { route: 'session', method: 'get', handler: 'session.get' },
+            { route: 'password', method: 'post', handler: 'password.post' },
+            { route: 'attach', method: 'post', handler: 'attach.post' },
+            { route: 'login', method: 'post', handler: 'login.post' },
+            { route: 'logout', method: 'post', handler: 'logout.post' },
+            { route: 'user', method: 'get', handler: 'user.get' },
+        ] as const
+
+        for (const { route, method, handler } of endpoints) {
+            addServerHandler({
+                route: joinURL(options.routePrefix, route),
+                method,
+                handler: resolver.resolve(`./runtime/server/api/${handler}`),
+            })
+        }
+
+        addServerHandler({
+            route: joinURL(options.routePrefix, 'proxy/**'),
+            handler: resolver.resolve('./runtime/server/api/proxy'),
+        })
+    },
+})
+
+declare module '@nuxt/schema' {
+    interface RuntimeConfig {
+        realm: {
+            apiUrl: string
+            apiKey: string
+            apiHeaders: Record<string, string>
+            tokenEndpoint: string
+            userEndpoint: string
+            session: ModuleOptions['session']
+        }
+    }
+    interface PublicRuntimeConfig {
+        realm: {
+            routePrefix: string
+        }
+    }
+}
