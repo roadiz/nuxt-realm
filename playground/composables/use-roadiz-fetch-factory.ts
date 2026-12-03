@@ -1,17 +1,13 @@
 /**
- * The project's Roadiz fetch instance, with the realm credentials.
+ * The project's Roadiz fetch instance, unchanged: the module adds the realm credentials to the requests
+ * whose `baseURL` is the Roadiz API URL (`realm.apiUrl` / `realm.publicApiUrl`).
  */
 export function useRoadizFetchFactory() {
-    const realmRequest = useRoadizRealmRequest()
-
     return $fetch.create({
         baseURL: useRuntimeConfig().public.apiUrl,
         headers: { accept: 'application/ld+json' },
-        onRequest(context) {
+        onRequest() {
             // ...locale, preview token, etc.
-
-            // last: may send the request to the realm proxy
-            realmRequest.onRequest(context)
         },
     })
 }

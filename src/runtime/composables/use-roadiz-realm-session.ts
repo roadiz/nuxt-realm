@@ -10,6 +10,13 @@ export function useRoadizRealmState() {
     return useState<RealmState>(REALM_STATE_KEY, () => ({ loggedIn: false, realms: [], paths: {} }))
 }
 
+/**
+ * Roadiz API URL the browser requests are matched against, when `publicApiUrl` is not set: `apiUrl`, hydrated by the SSR.
+ */
+export function useRoadizRealmApiUrl() {
+    return useState<string>(`${REALM_STATE_KEY}:api-url`, () => '')
+}
+
 export interface RoadizRealmSession {
     state: ComputedRef<RealmState>
     loggedIn: ComputedRef<boolean>

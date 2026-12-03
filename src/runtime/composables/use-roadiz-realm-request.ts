@@ -1,6 +1,6 @@
 import type { FetchContext } from 'ofetch'
 import { hasProtocol, joinURL } from 'ufo'
-import { useRequestEvent, useRouter, useRuntimeConfig } from '#imports'
+import { useNuxtApp, useRequestEvent, useRuntimeConfig } from '#imports'
 import { getRealmCredentials, normalizeRealmPath, REALM_PATH_HEADER } from '../utils/realm'
 import { useRoadizRealmSession, useRoadizRealmState } from './use-roadiz-realm-session'
 
@@ -36,7 +36,8 @@ function hasPasswordParam(context: FetchContext): boolean {
 
 /**
  * Adds the realm credentials to the Roadiz API requests made for the current page.
- * Call it where the fetch instance is created (setup, plugin, middleware), then call `onRequest` last
+ * Called by the module for the `$fetch.create()` instances of the Roadiz API (`fetch` option). Manual setup: call it
+ * where the fetch instance is created (setup, plugin, middleware), then call `onRequest` last
  * in the `onRequest` hook of the instance:
  *
  * - server side, the credentials read from the session are added to the request (`password` query or `Authorization` header);
@@ -50,7 +51,7 @@ function hasPasswordParam(context: FetchContext): boolean {
  * (`to.path`) as `onRequest` second argument.
  */
 export function useRoadizRealmRequest() {
-    const router = useRouter()
+    const nuxtApp = useNuxtApp()
     const state = useRoadizRealmState()
     const event = import.meta.server ? useRequestEvent() : undefined
     const session = import.meta.client ? useRoadizRealmSession() : undefined
@@ -87,7 +88,7 @@ export function useRoadizRealmRequest() {
 
         if (method !== 'GET' && method !== 'HEAD') return
 
-        const path = normalizeRealmPath(routePath || router.currentRoute.value.path)
+        const path = normalizeRealmPath(routePath || nuxtApp.$router.currentRoute.value.path)
 
         if (import.meta.server) {
             const credentials = getRealmCredentials(event?.context.roadizRealm, path)

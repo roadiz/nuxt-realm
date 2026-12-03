@@ -10,6 +10,18 @@ export interface ModuleOptions {
      */
     apiUrl: string
     /**
+     * Roadiz API URL as the browser calls it, when it differs from `apiUrl` (i.e. the server calls the API
+     * with an internal URL). Defaults to `apiUrl`.
+     * @env NUXT_PUBLIC_REALM_API_URL
+     */
+    publicApiUrl: string
+    /**
+     * Adds the realm credentials to the Roadiz API requests of the project's fetch instances (`$fetch.create()`),
+     * without any change to them: the requests whose `baseURL` is `apiUrl` or `publicApiUrl`.
+     * `false`: call `useRoadizRealmRequest()` in your fetch instance.
+     */
+    fetch: boolean
+    /**
      * Roadiz API key, sent as `X-Api-Key` with the server requests.
      * @env NUXT_REALM_API_KEY
      */
@@ -49,6 +61,8 @@ export default defineNuxtModule<ModuleOptions>({
     },
     defaults: {
         apiUrl: '',
+        publicApiUrl: '',
+        fetch: true,
         apiKey: '',
         apiHeaders: {},
         tokenEndpoint: '/token',
@@ -76,6 +90,7 @@ export default defineNuxtModule<ModuleOptions>({
         })
         runtimeConfig.public.realm = defu(runtimeConfig.public.realm, {
             routePrefix: options.routePrefix,
+            apiUrl: options.publicApiUrl,
         })
 
         if (nuxt.options.dev && !runtimeConfig.realm.session.password && !process.env.NUXT_REALM_SESSION_PASSWORD) {
@@ -99,6 +114,10 @@ export default defineNuxtModule<ModuleOptions>({
             src: resolver.resolve('./runtime/plugins/realm-state.server'),
             mode: 'server',
         })
+
+        if (options.fetch) {
+            addPlugin(resolver.resolve('./runtime/plugins/realm-fetch'))
+        }
 
         // Server
         // The module routes are per-user: never cached by Nitro, even under a `/**` `swr` / `isr` / `cache` rule
@@ -152,6 +171,7 @@ declare module '@nuxt/schema' {
     interface PublicRuntimeConfig {
         realm: {
             routePrefix: string
+            apiUrl: string
         }
     }
 }

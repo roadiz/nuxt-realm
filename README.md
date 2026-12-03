@@ -5,6 +5,8 @@ Roadiz realm authentication with Nuxt (3.16+ and 4).
 Roadiz realms protect content with a password (`PasswordQuery` scheme) or a user JWT (`Bearer` scheme).
 This module keeps the credentials in a sealed, `httpOnly` session cookie (h3 `useSession`): they never reach the browser JavaScript.
 
+- The credentials are added to the Roadiz API requests of the project's fetch instances (`$fetch.create()`, i.e. `useRoadizFetchFactory()`) without any change to them.
+
 - Server side, the protected content is rendered directly: the credentials are added to the Roadiz API requests made during the SSR.
 - Client side, the Roadiz API requests of a protected page go through a proxy endpoint of the module, which adds the credentials.
 - A response rendered with a realm session is sent with `Cache-Control: private, no-cache, no-store, must-revalidate`.
@@ -28,6 +30,8 @@ export default defineNuxtConfig({
 
 ```dotenv
 NUXT_REALM_API_URL=https://api.example.com/api
+# Only when the browser calls the API with another URL than the server (internal server URL)
+NUXT_PUBLIC_REALM_API_URL=
 # Seals the session cookie: at least 32 characters (a random one is used in development when empty)
 NUXT_REALM_SESSION_PASSWORD=
 # Optional, sent as X-Api-Key by the server
@@ -39,6 +43,8 @@ NUXT_REALM_API_KEY=
 | Option              | Default         | Description                                                                 |
 |---------------------|-----------------|-----------------------------------------------------------------------------|
 | `apiUrl`            | `''`            | Roadiz API URL, `/api` prefix included. Server only. `NUXT_REALM_API_URL`   |
+| `publicApiUrl`      | `''`            | Roadiz API URL as the browser calls it, when it differs from `apiUrl`. Defaults to `apiUrl`. `NUXT_PUBLIC_REALM_API_URL` |
+| `fetch`             | `true`          | Adds the credentials to the requests of the `$fetch.create()` instances whose `baseURL` is `apiUrl` or `publicApiUrl`. `false`: call `useRoadizRealmRequest()` yourself. |
 | `apiKey`            | `''`            | Sent as `X-Api-Key` with the module own requests (token, user), never by the proxy. `NUXT_REALM_API_KEY` |
 | `apiHeaders`        | `{}`            | Other headers sent with the module own requests to the API, never by the proxy. |
 | `tokenEndpoint`     | `'/token'`      | JWT endpoint (`Bearer` scheme), relative to `apiUrl`.                       |
@@ -53,13 +59,39 @@ NUXT_REALM_API_KEY=
 
 ### 1. Add the credentials to the Roadiz requests
 
-Call `useRoadizRealmRequest()` where your Roadiz fetch instance is created, then its `onRequest` **last** in the `onRequest` hook.
-Only read requests (`GET` / `HEAD`) with a relative URL (resolved with `baseURL`) are handled.
-The page is identified by the current route path. In a route middleware, the current route is still the previous one (`/` during the SSR): pass the target path as second argument, `realmRequest.onRequest(context, to.path)`.
-Client side, when the proxy refuses a request (401 / 403: logout in another tab, expired or revoked JWT), the realm state is fetched again: the next requests of the page are sent straight to the API.
+Nothing to do: the module adds the realm credentials to the read requests (`GET` / `HEAD`, relative URL) of every fetch instance made with `$fetch.create()` whose `baseURL` is the Roadiz API URL: `apiUrl` on the server, `publicApiUrl` (or else `apiUrl`) in the browser.
+The match is exact (trailing slash ignored): an instance with another `baseURL` (another API, `https://api.example.com` without the `/api` prefix) is left as is.
+Your `useRoadizFetchFactory()` stays unchanged:
 
 ```ts
 // composables/use-roadiz-fetch-factory.ts
+export function useRoadizFetchFactory() {
+    return $fetch.create({
+        baseURL: useApiUrl(), // the Roadiz API URL: `realm.apiUrl` / `realm.publicApiUrl`
+        onRequest(context) {
+            // locale, preview token...
+        },
+    })
+}
+```
+
+The realm hook runs after the `onRequest` hooks of the instance, so a preview token still wins over the user JWT.
+The page is identified by the current route path.
+Client side, the requests of a protected page are sent to the module proxy; when it refuses a request (401 / 403: logout in another tab, expired or revoked JWT), the realm state is fetched again: the next requests of the page are sent straight to the API.
+
+If the server calls the API with an internal URL (`http://api` in Docker), set `realm.apiUrl` to this URL and `realm.publicApiUrl` to the public one.
+
+#### Manual setup
+
+The automatic setup doesn't handle:
+
+- an `onRequest` option given to a single request (`fetch(url, { onRequest })`): ofetch replaces the instance hooks with it;
+- the requests made in a route middleware: the current route is still the previous one (`/` during the SSR).
+
+For those, call `useRoadizRealmRequest()` where the fetch instance is created, then its `onRequest` **last** in the hook that runs: the `onRequest` of the request, or the one of the instance with the target path in a route middleware (`realmRequest.onRequest(context, to.path)`).
+It is safe alongside the automatic setup. Set `realm.fetch: false` to only use the manual one.
+
+```ts
 export function useRoadizFetchFactory() {
     const realmRequest = useRoadizRealmRequest()
 
@@ -187,7 +219,7 @@ With [`@rezo-zero/nuxt-cache-control`](https://github.com/rezozero/nuxt-cache-co
 - `@nuxtjs/auth-next` is not used anymore: remove the `roadiz` strategy, the auth provider and the i18n plugin.
 - `<roadiz-realm>` keeps its name and slot props. The `realm`, `realmAuthWithPassword`, `realmHasPassword`, `realmIsBearerScheme`, `realmIsPasswordScheme` and `realmIsAuthenticated` injections are replaced with `useRoadizRealm()`.
 - `$auth.loginWith('roadiz', { data })` becomes `useRoadizRealm().login(data)`, `$auth.loggedIn` becomes `useRoadizRealm().loggedIn`.
-- The `$roadiz` axios interceptor is replaced with `useRoadizRealmRequest()` in your fetch instance.
+- The `$roadiz` axios interceptor is not needed anymore: the module adds the credentials to the `$fetch.create()` instances whose `baseURL` is the Roadiz API URL.
 
 ## Development
 
