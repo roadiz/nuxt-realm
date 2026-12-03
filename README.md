@@ -42,7 +42,7 @@ NUXT_REALM_API_KEY=
 
 | Option              | Default         | Description                                                                 |
 |---------------------|-----------------|-----------------------------------------------------------------------------|
-| `apiUrl`            | `''`            | Roadiz API URL, `/api` prefix included. Server only. `NUXT_REALM_API_URL`   |
+| `apiUrl`            | `''`            | Roadiz API URL, `/api` prefix included. Sent to the browser (page payload) when `publicApiUrl` is not set. `NUXT_REALM_API_URL` |
 | `publicApiUrl`      | `''`            | Roadiz API URL as the browser calls it, when it differs from `apiUrl`. Defaults to `apiUrl`. `NUXT_PUBLIC_REALM_API_URL` |
 | `fetch`             | `true`          | Adds the credentials to the requests of the `$fetch.create()` instances whose `baseURL` is `apiUrl` or `publicApiUrl`. `false`: call `useRoadizRealmRequest()` yourself. |
 | `apiKey`            | `''`            | Sent as `X-Api-Key` with the module own requests (token, user), never by the proxy: the proxy relays the `X-Api-Key` header sent by the browser (your fetch instance) instead. `NUXT_REALM_API_KEY` |
@@ -79,7 +79,7 @@ The realm hook runs after the `onRequest` hooks of the instance, so a preview to
 The page is identified by the current route path.
 Client side, the requests of a protected page are sent to the module proxy; when it refuses a request (401 / 403: logout in another tab, expired or revoked JWT), the realm state is fetched again: the next requests of the page are sent straight to the API.
 
-If the server calls the API with an internal URL (`http://api` in Docker), set `realm.apiUrl` to this URL and `realm.publicApiUrl` to the public one.
+If the server calls the API with an internal URL (`http://api` in Docker), set `realm.apiUrl` to this URL and `realm.publicApiUrl` to the public one: without `publicApiUrl`, `apiUrl` is sent to the browser in the page payload.
 
 #### Manual setup
 

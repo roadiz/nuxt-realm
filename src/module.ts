@@ -6,7 +6,8 @@ import { getCachingRouteRules, getNitropackVersion, isOlderVersion, MIN_SAFE_NIT
 
 export interface ModuleOptions {
     /**
-     * Roadiz API URL, `/api` prefix included (i.e. `https://api.example.com/api`). Server only.
+     * Roadiz API URL, `/api` prefix included (i.e. `https://api.example.com/api`). Sent to the browser
+     * (in the page payload) when `publicApiUrl` is not set: set `publicApiUrl` when it is an internal URL.
      * @env NUXT_REALM_API_URL
      */
     apiUrl: string
