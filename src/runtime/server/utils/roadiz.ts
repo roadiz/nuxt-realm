@@ -3,16 +3,7 @@ import { createError, getRequestHeader } from 'h3'
 import { joinURL } from 'ufo'
 import { useRuntimeConfig } from '#imports'
 
-/**
- * Headers sent to the Roadiz API by the server: the configured ones, plus the browser origin and language,
- * which the API (and its reverse proxy cache) may rely on.
- */
-export function getRoadizHeaders(event: H3Event): Headers {
-    const { apiKey, apiHeaders } = useRuntimeConfig(event).realm
-    const headers = new Headers({ accept: 'application/ld+json', ...apiHeaders })
-
-    if (apiKey) headers.set('x-api-key', apiKey)
-
+function setBrowserHeaders(event: H3Event, headers: Headers): Headers {
     for (const name of ['origin', 'accept-language']) {
         const value = getRequestHeader(event, name)
 
@@ -20,6 +11,28 @@ export function getRoadizHeaders(event: H3Event): Headers {
     }
 
     return headers
+}
+
+/**
+ * Headers sent to the Roadiz API by the proxy, whose target path is chosen by the browser: the browser origin
+ * and language only, which the API (and its reverse proxy cache) may rely on. Never the configured API key
+ * and headers.
+ */
+export function getForwardedHeaders(event: H3Event): Headers {
+    return setBrowserHeaders(event, new Headers({ accept: 'application/ld+json' }))
+}
+
+/**
+ * Headers sent to the Roadiz API by the module own requests (token, user...): the configured ones,
+ * plus the browser origin and language.
+ */
+export function getRoadizHeaders(event: H3Event): Headers {
+    const { apiKey, apiHeaders } = useRuntimeConfig(event).realm
+    const headers = new Headers({ accept: 'application/ld+json', ...apiHeaders })
+
+    if (apiKey) headers.set('x-api-key', apiKey)
+
+    return setBrowserHeaders(event, headers)
 }
 
 export function getRoadizUrl(event: H3Event, path: string): string {

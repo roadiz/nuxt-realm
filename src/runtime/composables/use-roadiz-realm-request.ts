@@ -54,7 +54,9 @@ export function useRoadizRealmRequest() {
     const state = useRoadizRealmState()
     const event = import.meta.server ? useRequestEvent() : undefined
     const session = import.meta.client ? useRoadizRealmSession() : undefined
-    const { routePrefix } = useRuntimeConfig().public.realm
+    const config = useRuntimeConfig()
+    // the module endpoints are served under the app base URL
+    const proxyBaseURL = joinURL(config.app.baseURL, config.public.realm.routePrefix, 'proxy')
 
     let pendingStateFetch: Promise<void> | undefined
 
@@ -107,7 +109,7 @@ export function useRoadizRealmRequest() {
 
         if (!state.value.paths[path]) return
 
-        context.options.baseURL = joinURL(routePrefix, 'proxy')
+        context.options.baseURL = proxyBaseURL
         setHeader(context, REALM_PATH_HEADER, path)
         context.options.onResponseError = appendHook(context.options.onResponseError, onProxyResponseError)
     }

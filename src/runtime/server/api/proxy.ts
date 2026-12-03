@@ -2,7 +2,7 @@ import { createError, defineEventHandler, getRequestHeader, getRequestURL, setRe
 import { getQuery, joinURL, withQuery } from 'ufo'
 import { useRuntimeConfig } from '#imports'
 import { getRealmCredentials, PRIVATE_CACHE_CONTROL, REALM_PATH_HEADER, withoutRealmToken } from '../../utils/realm'
-import { getRoadizHeaders, getRoadizUrl } from '../utils/roadiz'
+import { getForwardedHeaders, getRoadizUrl } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
 
 const ALLOWED_METHODS = ['GET', 'HEAD']
@@ -23,8 +23,9 @@ function isSafeApiPath(path: string): boolean {
 /**
  * Forwards a browser read request (GET / HEAD) to the Roadiz API with the realm credentials of the page
  * it is made for (`x-roadiz-realm-path` header): the credentials never leave the server.
- * Requests without stored credentials for this page are refused: the proxy is not an open relay
- * to the API (with the server API key and headers).
+ * Requests without stored credentials for this page are refused. The target path is chosen by the browser:
+ * the configured API key and headers (`apiKey`, `apiHeaders`) are never sent, only the realm credentials
+ * of the page and the browser origin and language.
  */
 export default defineEventHandler(async (event) => {
     const method = event.method
@@ -34,8 +35,9 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 405, statusMessage: 'Method not allowed' })
     }
 
-    const { routePrefix } = useRuntimeConfig(event).public.realm
-    const proxyPrefix = joinURL(routePrefix, 'proxy')
+    const config = useRuntimeConfig(event)
+    // the original URL keeps the app base URL (and the encoded segments)
+    const proxyPrefix = joinURL(config.app.baseURL, config.public.realm.routePrefix, 'proxy')
     const url = getRequestURL(event)
     const apiPath = url.pathname.startsWith(proxyPrefix) ? url.pathname.slice(proxyPrefix.length) : ''
 
@@ -50,7 +52,7 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 403, statusMessage: 'No realm credentials for this page' })
     }
 
-    const headers = getRoadizHeaders(event)
+    const headers = getForwardedHeaders(event)
 
     for (const name of FORWARDED_REQUEST_HEADERS) {
         const value = getRequestHeader(event, name)
