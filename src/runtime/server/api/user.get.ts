@@ -1,6 +1,6 @@
 import { createError, defineEventHandler, setResponseHeader } from 'h3'
 import { useRuntimeConfig } from '#imports'
-import { PRIVATE_CACHE_CONTROL } from '../../utils/realm'
+import { PRIVATE_CACHE_CONTROL, withoutRealmToken } from '../../utils/realm'
 import { fetchRoadiz } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
 
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
         if (error?.statusCode === 401) {
             const session = await useRealmSession(event)
 
-            await session.update({ token: undefined })
+            await session.update(withoutRealmToken(session.data))
         }
 
         throw error

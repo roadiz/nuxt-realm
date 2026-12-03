@@ -1,6 +1,6 @@
 import { defineEventHandler } from 'h3'
 import { getRealmSessionData, useRealmSession } from '../utils/session'
-import { isEmptyRealmSession, isJwtExpired } from '../../utils/realm'
+import { isEmptyRealmSession, isJwtExpired, withoutRealmToken } from '../../utils/realm'
 
 /**
  * Reads the realm session once per request, for the SSR and the module endpoints.
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
     if (data?.token && isJwtExpired(data.token)) {
         const session = await useRealmSession(event)
 
-        await session.update({ token: undefined })
+        await session.update(withoutRealmToken(session.data))
 
         data = session.data
         updated = true

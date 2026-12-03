@@ -55,7 +55,8 @@ NUXT_REALM_API_KEY=
 
 Call `useRoadizRealmRequest()` where your Roadiz fetch instance is created, then its `onRequest` **last** in the `onRequest` hook.
 Only read requests (`GET` / `HEAD`) with a relative URL (resolved with `baseURL`) are handled.
-The page is identified by the current route path.
+The page is identified by the current route path. In a route middleware, the current route is still the previous one (`/` during the SSR): pass the target path as second argument, `realmRequest.onRequest(context, to.path)`.
+Client side, when the proxy refuses a request (401 / 403: logout in another tab, expired or revoked JWT), the realm state is fetched again: the next requests of the page are sent straight to the API.
 
 ```ts
 // composables/use-roadiz-fetch-factory.ts
@@ -154,11 +155,12 @@ await login({ username, password })
 | `POST /api/_realm/password`     | `{ path, password, routePath? }`: checks the password against the web response of `path`, stores it for `routePath` (defaults to `path`). |
 | `POST /api/_realm/attach`       | `{ path, realmId }`: sends stored credentials with the requests of another route path.            |
 | `POST /api/_realm/login`        | `{ username, password }`: gets and stores a user JWT.                                             |
-| `POST /api/_realm/logout`       | Forgets the user JWT. The realm passwords are kept.                                               |
+| `POST /api/_realm/logout`       | Forgets the user JWT and the page paths of the `Bearer` realms. The realm passwords are kept.     |
 | `GET /api/_realm/user`          | Authenticated Roadiz user.                                                                        |
 | `GET /api/_realm/proxy/**`      | Roadiz API proxy (`GET` / `HEAD` only) for the route path given by the `x-roadiz-realm-path` header. Refused (403) without stored credentials for this path. |
 
-The `POST` endpoints only accept same-origin JSON requests (`Content-Type: application/json`, `Sec-Fetch-Site: same-origin` when sent), against login CSRF.
+The `POST` endpoints only accept same-origin JSON requests (`Content-Type: application/json`, parameters allowed, `Sec-Fetch-Site: same-origin` when sent), against login CSRF.
+The public state lists only the page paths whose requests still carry credentials.
 Paths are limited to 256 characters.
 
 ## HTTP cache
@@ -175,7 +177,7 @@ With [`@rezo-zero/nuxt-cache-control`](https://github.com/rezozero/nuxt-cache-co
 
 ## Limits
 
-- The session is a cookie (4 KB max): only the last 20 protected page paths are kept, fewer if the session grows over 2500 characters (long JWT). A page dropped from the list is attached again on its next visit.
+- The session is a cookie (4 KB max): only the last 20 protected page paths are kept, fewer if the session grows over 2500 characters (long JWT). A page dropped from the list is attached again on its next visit. Once no path is left to drop, the oldest passwords of the realms no remaining path refers to are forgotten too: the visitor enters them again.
 - The JWT is not refreshed: once expired (`exp` claim), it is forgotten on the next request and the user must log in again. A JWT revoked before its expiry is forgotten when the proxy or `/user` gets a 401, but a server-rendered page still sends it until then.
 - Only read requests (`GET` / `HEAD`) carry the realm credentials: a form posted from a protected page is sent without them.
 - The `deny` behaviour (the API answers 401 / 403 to the web response) is not handled.

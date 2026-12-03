@@ -42,8 +42,9 @@ export function isValidRealmPath(path: unknown): path is string {
 }
 
 /**
- * Drops the oldest page paths until the session fits in `MAX_REALM_SESSION_LENGTH` characters,
- * keeping at least the `keepPaths` most recent ones. Returns `undefined` when it can't fit.
+ * Drops the oldest page paths, then the oldest passwords of the realms no path refers to anymore,
+ * until the session fits in `MAX_REALM_SESSION_LENGTH` characters, keeping at least the `keepPaths`
+ * most recent paths (and the passwords they refer to). Returns `undefined` when it can't fit.
  */
 export function fitRealmSession(data: RealmSessionData, keepPaths = 0): RealmSessionData | undefined {
     let next = data
@@ -51,12 +52,33 @@ export function fitRealmSession(data: RealmSessionData, keepPaths = 0): RealmSes
     while (JSON.stringify(next).length > MAX_REALM_SESSION_LENGTH) {
         const paths = Object.entries(next.paths || {})
 
-        if (paths.length <= keepPaths) return
+        if (paths.length > keepPaths) {
+            next = { ...next, paths: Object.fromEntries(paths.slice(1)) }
 
-        next = { ...next, paths: Object.fromEntries(paths.slice(1)) }
+            continue
+        }
+
+        const referenced = new Set(paths.map(([, realmId]) => realmId))
+        const passwords = Object.entries(next.passwords || {})
+        const index = passwords.findIndex(([realmId]) => !referenced.has(realmId))
+
+        if (index === -1) return
+
+        next = { ...next, passwords: Object.fromEntries(passwords.filter((_, i) => i !== index)) }
     }
 
     return next
+}
+
+/**
+ * Returns a copy of `data` with the password of `realmId`, moved to the most recent position.
+ */
+export function withRealmPassword(data: RealmSessionData | undefined, realmId: string, password: string): RealmSessionData {
+    const passwords = Object.entries(data?.passwords || {}).filter(([id]) => id !== realmId)
+
+    passwords.push([realmId, password])
+
+    return { ...data, passwords: Object.fromEntries(passwords) }
 }
 
 /**
@@ -110,11 +132,31 @@ export function getRealmCredentials(data: RealmSessionData | undefined, path: st
     if (data?.token) return { token: data.token }
 }
 
+/**
+ * Returns a copy of `data` without the page paths of the realms it has no credentials for anymore.
+ */
+export function withUsableRealmPaths(data: RealmSessionData): RealmSessionData {
+    const paths = Object.entries(data.paths || {}).filter(([, realmId]) => hasRealmCredentials(data, realmId))
+
+    return { ...data, paths: Object.fromEntries(paths) }
+}
+
+/**
+ * Returns a copy of `data` without the user JWT, nor the page paths that relied on it.
+ */
+export function withoutRealmToken(data: RealmSessionData | undefined): RealmSessionData {
+    return withUsableRealmPaths({ ...data, token: undefined })
+}
+
+/**
+ * Public state: only the page paths whose requests still carry credentials, so the browser
+ * doesn't send them to the proxy once the credentials are gone (logout, expired or revoked JWT).
+ */
 export function toRealmState(data?: RealmSessionData): RealmState {
     return {
         loggedIn: !!data?.token,
         realms: Object.keys(data?.passwords || {}),
-        paths: { ...data?.paths },
+        paths: data ? { ...withUsableRealmPaths(data).paths } : {},
     }
 }
 

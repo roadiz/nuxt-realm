@@ -2,7 +2,7 @@ import type { FetchContext } from 'ofetch'
 import { hasProtocol, joinURL } from 'ufo'
 import { useRequestEvent, useRouter, useRuntimeConfig } from '#imports'
 import { getRealmCredentials, normalizeRealmPath, REALM_PATH_HEADER } from '../utils/realm'
-import { useRoadizRealmState } from './use-roadiz-realm-session'
+import { useRoadizRealmSession, useRoadizRealmState } from './use-roadiz-realm-session'
 
 function setHeader(context: FetchContext, name: string, value: string, override = true) {
     const headers = context.options.headers
@@ -21,6 +21,11 @@ function setHeader(context: FetchContext, name: string, value: string, override 
     }
 }
 
+function appendHook<T>(hooks: T | T[] | undefined, hook: T): T[] {
+    // a new array: the hooks may be shared with the fetch instance defaults
+    return [...(Array.isArray(hooks) ? hooks : hooks ? [hooks] : []), hook]
+}
+
 function hasPasswordParam(context: FetchContext): boolean {
     const request = typeof context.request === 'string' ? context.request : ''
 
@@ -36,24 +41,51 @@ function hasPasswordParam(context: FetchContext): boolean {
  *
  * - server side, the credentials read from the session are added to the request (`password` query or `Authorization` header);
  * - client side, the request is sent to the module proxy, which adds them: the browser never knows them.
+ *   When the proxy answers 401 / 403 (logout in another tab, expired or revoked JWT), the realm state is
+ *   fetched again, so the next requests are sent straight to the API.
  *
  * Only read requests (GET / HEAD) with a relative URL (resolved with `baseURL`) are handled.
- * The page is identified by the current route path: the same key as `<RoadizRealm>`.
+ * The page is identified by the current route path: the same key as `<RoadizRealm>`. In a route middleware,
+ * the current route is still the previous one (or `/` during the SSR): pass the path of the target route
+ * (`to.path`) as `onRequest` second argument.
  */
 export function useRoadizRealmRequest() {
     const router = useRouter()
     const state = useRoadizRealmState()
     const event = import.meta.server ? useRequestEvent() : undefined
+    const session = import.meta.client ? useRoadizRealmSession() : undefined
     const { routePrefix } = useRuntimeConfig().public.realm
 
-    function onRequest(context: FetchContext) {
+    let pendingStateFetch: Promise<void> | undefined
+
+    // the credentials of the page are gone: fetch the state again (once for concurrent requests),
+    // without hiding the request error
+    function onProxyResponseError(context: FetchContext) {
+        const status = context.response?.status
+
+        if ((status !== 401 && status !== 403) || !session) return
+
+        pendingStateFetch ??= session.fetch()
+            .then(() => undefined, () => undefined)
+            .finally(() => {
+                pendingStateFetch = undefined
+            })
+
+        return pendingStateFetch
+    }
+
+    /**
+     * @param context ofetch request context
+     * @param routePath path of the page the request is made for, defaults to the current route path
+     */
+    function onRequest(context: FetchContext, routePath?: string) {
         if (typeof context.request !== 'string' || hasProtocol(context.request)) return
 
         const method = (context.options.method || 'GET').toUpperCase()
 
         if (method !== 'GET' && method !== 'HEAD') return
 
-        const path = normalizeRealmPath(router.currentRoute.value.path)
+        const path = normalizeRealmPath(routePath || router.currentRoute.value.path)
 
         if (import.meta.server) {
             const credentials = getRealmCredentials(event?.context.roadizRealm, path)
@@ -77,6 +109,7 @@ export function useRoadizRealmRequest() {
 
         context.options.baseURL = joinURL(routePrefix, 'proxy')
         setHeader(context, REALM_PATH_HEADER, path)
+        context.options.onResponseError = appendHook(context.options.onResponseError, onProxyResponseError)
     }
 
     return { onRequest }

@@ -13,9 +13,10 @@ export function assertSameOriginJsonRequest(event: H3Event) {
         throw createError({ statusCode: 403, statusMessage: 'Cross-site request' })
     }
 
-    const contentType = getRequestHeader(event, 'content-type') || ''
+    // MIME essence only: `text/plain; x=application/json` is a CORS-safelisted type, sent without preflight
+    const mimeType = (getRequestHeader(event, 'content-type') || '').split(';')[0]?.trim().toLowerCase()
 
-    if (!contentType.toLowerCase().includes('application/json')) {
+    if (mimeType !== 'application/json') {
         throw createError({ statusCode: 415, statusMessage: 'JSON body expected' })
     }
 }

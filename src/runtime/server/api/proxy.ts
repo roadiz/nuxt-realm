@@ -1,7 +1,7 @@
 import { createError, defineEventHandler, getRequestHeader, getRequestURL, setResponseHeader } from 'h3'
 import { getQuery, joinURL, withQuery } from 'ufo'
 import { useRuntimeConfig } from '#imports'
-import { getRealmCredentials, PRIVATE_CACHE_CONTROL, REALM_PATH_HEADER } from '../../utils/realm'
+import { getRealmCredentials, PRIVATE_CACHE_CONTROL, REALM_PATH_HEADER, withoutRealmToken } from '../../utils/realm'
 import { getRoadizHeaders, getRoadizUrl } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
 
@@ -65,7 +65,9 @@ export default defineEventHandler(async (event) => {
     }
 
     // a preview token sent by the browser wins over the user JWT
-    if ('token' in credentials && !headers.has('authorization')) {
+    const sentUserToken = 'token' in credentials && !headers.has('authorization')
+
+    if (sentUserToken) {
         headers.set('authorization', `Bearer ${credentials.token}`)
     }
 
@@ -73,11 +75,12 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 502, statusMessage: 'Roadiz API request failed' })
     })
 
-    // revoked JWT (an expired one is forgotten by the session middleware)
-    if (response.status === 401 && 'token' in credentials) {
+    // revoked JWT (an expired one is forgotten by the session middleware). A 401 answered to a preview
+    // token sent by the browser says nothing about the user JWT, which was not sent.
+    if (response.status === 401 && sentUserToken) {
         const session = await useRealmSession(event)
 
-        await session.update({ token: undefined })
+        await session.update(withoutRealmToken(session.data))
     }
 
     const responseHeaders = new Headers(response.headers)

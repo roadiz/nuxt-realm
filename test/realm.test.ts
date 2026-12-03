@@ -12,6 +12,8 @@ import {
     MAX_REALM_SESSION_LENGTH,
     normalizeRealmPath,
     toRealmState,
+    withoutRealmToken,
+    withRealmPassword,
     withRealmPath,
 } from '../src/runtime/utils/realm'
 
@@ -86,6 +88,58 @@ describe('fitRealmSession', () => {
         expect(fitRealmSession(data)).toEqual({ token: data.token, paths: {} })
         expect(fitRealmSession({ token: 'x'.repeat(MAX_REALM_SESSION_LENGTH) })).toBeUndefined()
     })
+
+    it('then drops the oldest passwords of the realms no kept path refers to', () => {
+        const passwords = Object.fromEntries(
+            Array.from({ length: 60 }, (_, i) => [`/api/realms/${i}`, 'p'.repeat(40)]),
+        )
+        const data = fitRealmSession({ passwords, paths: { '/a': '/api/realms/0' } }, 1)!
+
+        expect(JSON.stringify(data).length).toBeLessThanOrEqual(MAX_REALM_SESSION_LENGTH)
+        expect(data.paths).toEqual({ '/a': '/api/realms/0' })
+        // referenced by the kept path
+        expect(data.passwords!['/api/realms/0']).toBeDefined()
+        expect(data.passwords!['/api/realms/1']).toBeUndefined()
+        expect(data.passwords!['/api/realms/59']).toBeDefined()
+    })
+
+    it('lets a new realm password in once the session is full of passwords', () => {
+        let data: RealmSessionData = {}
+
+        for (let i = 0; i < 60; i++) {
+            data = withRealmPath(withRealmPassword(data, `/api/realms/${i}`, 'p'.repeat(40)), `/page-${i}`, `/api/realms/${i}`)!
+        }
+
+        expect(data).toBeDefined()
+        expect(JSON.stringify(data).length).toBeLessThanOrEqual(MAX_REALM_SESSION_LENGTH)
+        expect(data.paths!['/page-59']).toBe('/api/realms/59')
+        expect(data.passwords!['/api/realms/59']).toBeDefined()
+    })
+})
+
+describe('withRealmPassword', () => {
+    it('moves the password to the most recent position', () => {
+        const data = withRealmPassword({ passwords: { '/api/realms/1': 'a', '/api/realms/2': 'b' } }, '/api/realms/1', 'c')
+
+        expect(Object.entries(data.passwords!)).toEqual([['/api/realms/2', 'b'], ['/api/realms/1', 'c']])
+    })
+})
+
+describe('withoutRealmToken', () => {
+    it('forgets the token and the paths that relied on it', () => {
+        const data = {
+            passwords: { '/api/realms/1': 'secret' },
+            token: 'jwt',
+            paths: { '/protected': '/api/realms/1', '/members': '/api/realms/2' },
+        }
+
+        expect(withoutRealmToken(data)).toEqual({
+            passwords: { '/api/realms/1': 'secret' },
+            token: undefined,
+            paths: { '/protected': '/api/realms/1' },
+        })
+        expect(data.paths['/members']).toBe('/api/realms/2')
+    })
 })
 
 describe('isValidRealmPath', () => {
@@ -142,6 +196,14 @@ describe('session helpers', () => {
 
         expect(state).toEqual({ loggedIn: true, realms: ['/api/realms/1'], paths: { '/a': '/api/realms/1' } })
         expect(JSON.stringify(state)).not.toMatch(/secret|jwt/)
+    })
+
+    it('exposes only the paths whose requests still carry credentials', () => {
+        const paths = { '/protected': '/api/realms/1', '/members': '/api/realms/2' }
+
+        expect(toRealmState({ passwords: { '/api/realms/1': 'secret' }, paths }).paths).toEqual({ '/protected': '/api/realms/1' })
+        expect(toRealmState({ token: 'jwt', paths }).paths).toEqual(paths)
+        expect(toRealmState().paths).toEqual({})
     })
 
     it('tells whether credentials are stored', () => {

@@ -1,7 +1,7 @@
 import type { RoadizWebResponse } from '@roadiz/types'
 import { createError, defineEventHandler, readBody } from 'h3'
 import type { RealmSessionResponse } from '../../types'
-import { isPasswordScheme, isValidRealmPath, toRealmState, withRealmPath } from '../../utils/realm'
+import { isPasswordScheme, isValidRealmPath, toRealmState, withRealmPassword, withRealmPath } from '../../utils/realm'
 import { assertSameOriginJsonRequest } from '../utils/request'
 import { fetchRoadiz } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
@@ -37,11 +37,7 @@ export default defineEventHandler(async (event): Promise<RealmSessionResponse> =
     }
 
     const session = await useRealmSession(event)
-    const data = withRealmPath(
-        { ...session.data, passwords: { ...session.data.passwords, [realmId]: password } },
-        routePath,
-        realmId,
-    )
+    const data = withRealmPath(withRealmPassword(session.data, realmId, password), routePath, realmId)
 
     if (!data) throw createError({ statusCode: 413, statusMessage: 'Realm session too large' })
 
