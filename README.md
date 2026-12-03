@@ -45,7 +45,7 @@ NUXT_REALM_API_KEY=
 | `apiUrl`            | `''`            | Roadiz API URL, `/api` prefix included. Server only. `NUXT_REALM_API_URL`   |
 | `publicApiUrl`      | `''`            | Roadiz API URL as the browser calls it, when it differs from `apiUrl`. Defaults to `apiUrl`. `NUXT_PUBLIC_REALM_API_URL` |
 | `fetch`             | `true`          | Adds the credentials to the requests of the `$fetch.create()` instances whose `baseURL` is `apiUrl` or `publicApiUrl`. `false`: call `useRoadizRealmRequest()` yourself. |
-| `apiKey`            | `''`            | Sent as `X-Api-Key` with the module own requests (token, user), never by the proxy. `NUXT_REALM_API_KEY` |
+| `apiKey`            | `''`            | Sent as `X-Api-Key` with the module own requests (token, user), never by the proxy: the proxy relays the `X-Api-Key` header sent by the browser (your fetch instance) instead. `NUXT_REALM_API_KEY` |
 | `apiHeaders`        | `{}`            | Other headers sent with the module own requests to the API, never by the proxy. |
 | `tokenEndpoint`     | `'/token'`      | JWT endpoint (`Bearer` scheme), relative to `apiUrl`.                       |
 | `userEndpoint`      | `'/users/me'`   | Authenticated user endpoint (`Bearer` scheme), relative to `apiUrl`.        |
@@ -189,7 +189,7 @@ await login({ username, password })
 | `POST /api/_realm/login`        | `{ username, password }`: gets and stores a user JWT.                                             |
 | `POST /api/_realm/logout`       | Forgets the user JWT and the page paths of the `Bearer` realms. The realm passwords are kept.     |
 | `GET /api/_realm/user`          | Authenticated Roadiz user.                                                                        |
-| `GET /api/_realm/proxy/**`      | Roadiz API proxy (`GET` / `HEAD` only) for the route path given by the `x-roadiz-realm-path` header. Refused (403) without stored credentials for this path. Sends the realm credentials, never `apiKey` / `apiHeaders`. |
+| `GET /api/_realm/proxy/**`      | Roadiz API proxy (`GET` / `HEAD` only) for the route path given by the `x-roadiz-realm-path` header. Refused (403) without stored credentials for this path. Sends the realm credentials and the `Accept`, `Authorization` and `X-Api-Key` headers of the browser request, never `apiKey` / `apiHeaders`. A 401 forgets the user JWT only when the user endpoint refuses it too. |
 
 The `POST` endpoints only accept same-origin JSON requests (`Content-Type: application/json`, parameters allowed, `Sec-Fetch-Site: same-origin` when sent), against login CSRF.
 The public state lists only the page paths whose requests still carry credentials.

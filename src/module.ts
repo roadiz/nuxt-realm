@@ -22,7 +22,8 @@ export interface ModuleOptions {
      */
     fetch: boolean
     /**
-     * Roadiz API key, sent as `X-Api-Key` with the server requests.
+     * Roadiz API key, sent as `X-Api-Key` with the module own requests (token, user), never by the proxy:
+     * the proxy relays the `X-Api-Key` header sent by the browser instead.
      * @env NUXT_REALM_API_KEY
      */
     apiKey: string
