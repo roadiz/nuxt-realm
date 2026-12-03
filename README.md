@@ -177,7 +177,22 @@ const { login, logout } = useRoadizRealm()
 await login({ username, password })
 ```
 
-`useRoadizRealmSession()` gives access to the session outside of a realm: `loggedIn`, `login()`, `logout()`, `fetchUser()`.
+`useRoadizRealmSession()` gives access to the session outside of a realm:
+
+```ts
+const {
+    state, // ComputedRef<RealmState>: public session state (no credentials)
+    loggedIn, // ComputedRef<boolean>: a user is authenticated
+    fetch, // () => Promise<RealmSessionResponse>: fetches the session state again
+    authWithPassword, // (path, password, routePath?) => Promise<RealmSessionResponse>, see `POST /api/_realm/password`
+    attach, // (path, realmId) => Promise<RealmSessionResponse>, see `POST /api/_realm/attach`
+    login, // ({ username, password }) => Promise<RealmSessionResponse>
+    logout, // () => Promise<RealmSessionResponse>
+    fetchUser, // <T>() => Promise<T>: authenticated Roadiz user
+} = useRoadizRealmSession()
+```
+
+Each call updates `state`. Unlike `useRoadizRealm()`, these methods don't refresh the page data.
 
 ## Endpoints
 
