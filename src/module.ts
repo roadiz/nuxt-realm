@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { addComponent, addImports, addPlugin, addServerHandler, addServerPlugin, createResolver, defineNuxtModule, useLogger } from '@nuxt/kit'
 import { defu } from 'defu'
 import { joinURL } from 'ufo'
+import { getCachingRouteRules, getNitropackVersion, isOlderVersion, MIN_SAFE_NITROPACK_VERSION } from './nitro-cache'
 
 export interface ModuleOptions {
     /**
@@ -127,6 +128,20 @@ export default defineNuxtModule<ModuleOptions>({
 
         nuxt.options.routeRules ||= {}
         nuxt.options.routeRules[routesPattern] = { ...nuxt.options.routeRules[routesPattern], cache: false }
+
+        // The pages rendered with a realm session are sent as `private`: only recent nitropack versions refuse
+        // to store them in the Nitro cache
+        nuxt.hook('nitro:config', (nitroConfig) => {
+            const cachingRules = getCachingRouteRules(nitroConfig.routeRules, [routesPattern])
+
+            if (!cachingRules.length) return
+
+            const version = getNitropackVersion(nuxt.options.rootDir)
+
+            if (version && isOlderVersion(version, MIN_SAFE_NITROPACK_VERSION)) {
+                logger.warn(`Route rules cache responses with Nitro (${cachingRules.join(', ')}), but nitropack ${version} stores the \`private\` ones: a page rendered with a realm session could be served to other visitors. Upgrade nitropack to ${MIN_SAFE_NITROPACK_VERSION} or later.`)
+            }
+        })
 
         addServerHandler({
             middleware: true,

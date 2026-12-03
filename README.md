@@ -201,7 +201,7 @@ A response rendered with a realm session, and every module endpoint response, is
 The anonymous responses don't get any session cookie, so they stay cacheable.
 
 The module routes (`/api/_realm/**`) are never cached by Nitro, even under a `/**` route rule.
-A page rendered with a realm session is not stored by the Nitro cache (`swr`, `isr`, `cache` route rules) either.
+A page rendered with a realm session is not stored by the Nitro cache (`swr`, `isr`, `cache` route rules) either, with nitropack 2.14.0 or later: older versions store `private` responses, and the module warns at build when route rules cache responses with such a version.
 But a page cached by Nitro is served as is to every visitor, a visitor with a realm session included: don't cache the protected pages with route rules.
 
 If a reverse proxy (Varnish...) caches the pages, it must not serve a cached page to a request carrying the session cookie (`roadiz-realm`) nor cache the response to such a request.
