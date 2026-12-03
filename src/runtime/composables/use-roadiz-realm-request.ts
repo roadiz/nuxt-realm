@@ -2,7 +2,8 @@ import type { FetchContext } from 'ofetch'
 import { hasProtocol, joinURL } from 'ufo'
 import { useNuxtApp, useRequestEvent, useRuntimeConfig } from '#imports'
 import { getRealmCredentials, normalizeRealmPath, REALM_PATH_HEADER } from '../utils/realm'
-import { useRoadizRealmSession, useRoadizRealmState } from './use-roadiz-realm-session'
+import { useRoadizRealmSession } from './use-roadiz-realm-session'
+import { useRoadizRealmState } from './use-roadiz-realm-state'
 
 function setHeader(context: FetchContext, name: string, value: string, override = true) {
     const headers = context.options.headers

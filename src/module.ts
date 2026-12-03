@@ -104,7 +104,7 @@ export default defineNuxtModule<ModuleOptions>({
         // App
         addImports([
             { name: 'useRoadizRealm', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
-            { name: 'useRoadizRealmProvider', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
+            { name: 'useRoadizRealmProvider', from: resolver.resolve('./runtime/composables/use-roadiz-realm-provider') },
             { name: 'ROADIZ_REALM_KEY', from: resolver.resolve('./runtime/composables/use-roadiz-realm') },
             { name: 'useRoadizRealmSession', from: resolver.resolve('./runtime/composables/use-roadiz-realm-session') },
             { name: 'useRoadizRealmRequest', from: resolver.resolve('./runtime/composables/use-roadiz-realm-request') },

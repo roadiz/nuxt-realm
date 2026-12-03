@@ -1,7 +1,7 @@
 import type { Plugin } from 'nuxt/app'
 import { defineNuxtPlugin, useRequestEvent } from '#imports'
 import { toRealmState } from '../utils/realm'
-import { useRoadizRealmState } from '../composables/use-roadiz-realm-session'
+import { useRoadizRealmState } from '../composables/use-roadiz-realm-state'
 
 /**
  * Hydrates the public realm state from the session read by the server middleware.

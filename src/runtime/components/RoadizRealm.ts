@@ -1,7 +1,7 @@
 import type { RoadizSecureRealm, RoadizWebResponse } from '@roadiz/types'
 import type { PropType, SlotsType } from 'vue'
 import { defineComponent } from 'vue'
-import { useRoadizRealmProvider } from '../composables/use-roadiz-realm'
+import { useRoadizRealmProvider } from '../composables/use-roadiz-realm-provider'
 
 export interface RoadizRealmSlotProps {
     realm: RoadizSecureRealm | undefined

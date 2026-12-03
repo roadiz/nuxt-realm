@@ -3,7 +3,7 @@ import type { Plugin } from 'nuxt/app'
 import { defineNuxtPlugin, tryUseNuxtApp, useRuntimeConfig } from '#imports'
 import { defineRealmHook, isRealmApiUrl, wrapFetchCreate } from '../utils/fetch'
 import { useRoadizRealmRequest } from '../composables/use-roadiz-realm-request'
-import { useRoadizRealmApiUrl } from '../composables/use-roadiz-realm-session'
+import { useRoadizRealmApiUrl } from '../composables/use-roadiz-realm-api-url'
 
 /**
  * Adds the realm credentials to the Roadiz API requests of the project's fetch instances (`$fetch.create()`,

@@ -1,21 +1,9 @@
 import type { ComputedRef } from 'vue'
 import { computed } from 'vue'
 import { joinURL } from 'ufo'
-import { useRequestFetch, useRuntimeConfig, useState } from '#imports'
+import { useRequestFetch, useRuntimeConfig } from '#imports'
 import type { RealmLoginCredentials, RealmSessionResponse, RealmState } from '../types'
-
-export const REALM_STATE_KEY = 'roadiz-realm'
-
-export function useRoadizRealmState() {
-    return useState<RealmState>(REALM_STATE_KEY, () => ({ loggedIn: false, realms: [], paths: {} }))
-}
-
-/**
- * Roadiz API URL the browser requests are matched against, when `publicApiUrl` is not set: `apiUrl`, hydrated by the SSR.
- */
-export function useRoadizRealmApiUrl() {
-    return useState<string>(`${REALM_STATE_KEY}:api-url`, () => '')
-}
+import { useRoadizRealmState } from './use-roadiz-realm-state'
 
 export interface RoadizRealmSession {
     state: ComputedRef<RealmState>
