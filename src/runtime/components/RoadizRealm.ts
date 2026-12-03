@@ -23,7 +23,7 @@ export default defineComponent({
             type: Object as PropType<RoadizWebResponse>,
             default: undefined,
         },
-        /** Page path, as passed to `/web_response_by_path`. Defaults to the route path. */
+        /** Page path, as passed to `/web_response_by_path`, when it differs from the route path. */
         path: {
             type: String,
             default: undefined,

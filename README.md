@@ -54,7 +54,8 @@ NUXT_REALM_API_KEY=
 ### 1. Add the credentials to the Roadiz requests
 
 Call `useRoadizRealmRequest()` where your Roadiz fetch instance is created, then its `onRequest` **last** in the `onRequest` hook.
-Only requests with a relative URL (resolved with `baseURL`) are handled.
+Only read requests (`GET` / `HEAD`) with a relative URL (resolved with `baseURL`) are handled.
+The page is identified by the current route path.
 
 ```ts
 // composables/use-roadiz-fetch-factory.ts
@@ -93,7 +94,7 @@ export function useRoadizFetchFactory() {
 | Prop       | Description                                                                         |
 |------------|-------------------------------------------------------------------------------------|
 | `response` | The Roadiz web response of the page.                                                |
-| `path`     | Page path, as passed to `/web_response_by_path`. Defaults to the route path.        |
+| `path`     | Page path passed to `/web_response_by_path`, when it differs from the route path (i.e. without the locale prefix). Defaults to the route path. The credentials are always stored for the route path. |
 | `dataKeys` | Keys of the data to refresh once authenticated (`refreshNuxtData`). Defaults to all.|
 
 Slot props: `realm`, `isAuthenticated`, `hasPassword`, `loggedIn`, `isPasswordScheme`, `isBearerScheme`.
@@ -147,28 +148,36 @@ await login({ username, password })
 
 ## Endpoints
 
-| Route                         | Description                                                            |
-|-------------------------------|------------------------------------------------------------------------|
-| `GET /api/_realm/session`     | Public session state (no credentials).                                 |
-| `POST /api/_realm/password`   | `{ path, password }`: checks and stores a realm password.              |
-| `POST /api/_realm/attach`     | `{ path, realmId }`: sends stored credentials with another page.       |
-| `POST /api/_realm/login`      | `{ username, password }`: gets and stores a user JWT.                  |
-| `POST /api/_realm/logout`     | Forgets the user JWT. The realm passwords are kept.                    |
-| `GET /api/_realm/user`        | Authenticated Roadiz user.                                             |
-| `/api/_realm/proxy/**`        | Roadiz API proxy, for the page given by the `x-roadiz-realm-path` header.|
+| Route                           | Description                                                                                       |
+|---------------------------------|---------------------------------------------------------------------------------------------------|
+| `GET /api/_realm/session`       | Public session state (no credentials).                                                            |
+| `POST /api/_realm/password`     | `{ path, password, routePath? }`: checks the password against the web response of `path`, stores it for `routePath` (defaults to `path`). |
+| `POST /api/_realm/attach`       | `{ path, realmId }`: sends stored credentials with the requests of another route path.            |
+| `POST /api/_realm/login`        | `{ username, password }`: gets and stores a user JWT.                                             |
+| `POST /api/_realm/logout`       | Forgets the user JWT. The realm passwords are kept.                                               |
+| `GET /api/_realm/user`          | Authenticated Roadiz user.                                                                        |
+| `GET /api/_realm/proxy/**`      | Roadiz API proxy (`GET` / `HEAD` only) for the route path given by the `x-roadiz-realm-path` header. Refused (403) without stored credentials for this path. |
+
+The `POST` endpoints only accept same-origin JSON requests (`Content-Type: application/json`, `Sec-Fetch-Site: same-origin` when sent), against login CSRF.
+Paths are limited to 256 characters.
 
 ## HTTP cache
 
-A response rendered with a realm session, and every proxy response, is sent as `private`.
+A response rendered with a realm session, and every module endpoint response, is sent as `private`.
 The anonymous responses don't get any session cookie, so they stay cacheable.
+
+The module routes (`/api/_realm/**`) are never cached by Nitro, even under a `/**` route rule.
+A page rendered with a realm session is not stored by the Nitro cache (`swr`, `isr`, `cache` route rules) either.
+But a page cached by Nitro is served as is to every visitor, a visitor with a realm session included: don't cache the protected pages with route rules.
 
 If a reverse proxy (Varnish...) caches the pages, it must not serve a cached page to a request carrying the session cookie (`roadiz-realm`) nor cache the response to such a request.
 With [`@rezo-zero/nuxt-cache-control`](https://github.com/rezozero/nuxt-cache-control), add the cookie to `noCacheCookies`.
 
 ## Limits
 
-- The session is a cookie (4 KB max): only the last 20 protected page paths are kept, a page dropped from the list is attached again on its next visit.
-- The JWT is not refreshed: once expired (401), it is forgotten and the user must log in again.
+- The session is a cookie (4 KB max): only the last 20 protected page paths are kept, fewer if the session grows over 2500 characters (long JWT). A page dropped from the list is attached again on its next visit.
+- The JWT is not refreshed: once expired (`exp` claim), it is forgotten on the next request and the user must log in again. A JWT revoked before its expiry is forgotten when the proxy or `/user` gets a 401, but a server-rendered page still sends it until then.
+- Only read requests (`GET` / `HEAD`) carry the realm credentials: a form posted from a protected page is sent without them.
 - The `deny` behaviour (the API answers 401 / 403 to the web response) is not handled.
 
 ## Migrating from 0.x (Nuxt 2)

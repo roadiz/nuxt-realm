@@ -28,7 +28,10 @@ export interface RoadizRealmContext {
 }
 
 export interface RoadizRealmProviderOptions {
-    /** Page path, as passed to `/web_response_by_path`. Defaults to the route path. */
+    /**
+     * Page path, as passed to `/web_response_by_path`, when it differs from the route path. Defaults to the route path.
+     * The credentials are always stored for the route path, the key used by `useRoadizRealmRequest()`.
+     */
     path?: MaybeRefOrGetter<string | undefined>
     /** Keys of the data to refresh once authenticated (`refreshNuxtData`). Defaults to all. */
     dataKeys?: MaybeRefOrGetter<string | string[] | undefined>
@@ -47,7 +50,10 @@ export function useRoadizRealmProvider(
     const route = useRoute()
     const session = useRoadizRealmSession()
 
-    const path = computed(() => normalizeRealmPath(toValue(options.path) || route.path))
+    // key of the stored credentials, the same as `useRoadizRealmRequest()`
+    const routePath = computed(() => normalizeRealmPath(route.path))
+    // path passed to `/web_response_by_path`
+    const apiPath = computed(() => toValue(options.path) || route.path)
     const realm = computed(() => toValue(response)?.realms?.[0])
     const realmId = computed(() => realm.value?.['@id'])
     const isPasswordScheme = computed(() => !!realm.value && isPasswordSchemeUtil(realm.value))
@@ -64,7 +70,7 @@ export function useRoadizRealmProvider(
     async function authWithPassword(password: string) {
         if (!password) throw new Error('No password provided')
 
-        await session.authWithPassword(path.value, password)
+        await session.authWithPassword(apiPath.value, password, routePath.value)
         await refresh()
     }
 
@@ -89,9 +95,9 @@ export function useRoadizRealmProvider(
 
         const id = realmId.value
 
-        if (!id || !hasCredentials.value || session.state.value.paths[path.value] === id) return Promise.resolve(false)
+        if (!id || !hasCredentials.value || session.state.value.paths[routePath.value] === id) return Promise.resolve(false)
 
-        pendingAttach = session.attach(path.value, id)
+        pendingAttach = session.attach(routePath.value, id)
             .then(() => refresh())
             .then(() => true)
             .finally(() => {
@@ -102,7 +108,7 @@ export function useRoadizRealmProvider(
     }
 
     onMounted(() => {
-        watch([realmId, path, hasCredentials], () => attachIfNeeded(), { immediate: true })
+        watch([realmId, routePath, hasCredentials], () => attachIfNeeded(), { immediate: true })
     })
 
     const context: RoadizRealmContext = {

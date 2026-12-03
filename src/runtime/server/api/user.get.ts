@@ -1,5 +1,6 @@
-import { createError, defineEventHandler } from 'h3'
+import { createError, defineEventHandler, setResponseHeader } from 'h3'
 import { useRuntimeConfig } from '#imports'
+import { PRIVATE_CACHE_CONTROL } from '../../utils/realm'
 import { fetchRoadiz } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
 
@@ -7,6 +8,8 @@ import { useRealmSession } from '../utils/session'
  * Returns the authenticated Roadiz user (`Bearer` scheme). Forgets an expired JWT.
  */
 export default defineEventHandler(async (event) => {
+    setResponseHeader(event, 'cache-control', PRIVATE_CACHE_CONTROL)
+
     const token = event.context.roadizRealm?.token
 
     if (!token) throw createError({ statusCode: 401, statusMessage: 'Not logged in' })

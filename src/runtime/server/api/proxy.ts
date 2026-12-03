@@ -1,11 +1,12 @@
-import { createError, defineEventHandler, getRequestHeader, getRequestURL, readRawBody } from 'h3'
+import { createError, defineEventHandler, getRequestHeader, getRequestURL, setResponseHeader } from 'h3'
 import { getQuery, joinURL, withQuery } from 'ufo'
 import { useRuntimeConfig } from '#imports'
 import { getRealmCredentials, PRIVATE_CACHE_CONTROL, REALM_PATH_HEADER } from '../../utils/realm'
 import { getRoadizHeaders, getRoadizUrl } from '../utils/roadiz'
 import { useRealmSession } from '../utils/session'
 
-const FORWARDED_REQUEST_HEADERS = ['accept', 'content-type', 'authorization']
+const ALLOWED_METHODS = ['GET', 'HEAD']
+const FORWARDED_REQUEST_HEADERS = ['accept', 'authorization']
 const DROPPED_RESPONSE_HEADERS = ['connection', 'content-encoding', 'content-length', 'keep-alive', 'set-cookie', 'transfer-encoding']
 
 function isSafeApiPath(path: string): boolean {
@@ -20,10 +21,19 @@ function isSafeApiPath(path: string): boolean {
 }
 
 /**
- * Forwards a browser request to the Roadiz API with the realm credentials of the page it is made for
- * (`x-roadiz-realm-path` header): the credentials never leave the server.
+ * Forwards a browser read request (GET / HEAD) to the Roadiz API with the realm credentials of the page
+ * it is made for (`x-roadiz-realm-path` header): the credentials never leave the server.
+ * Requests without stored credentials for this page are refused: the proxy is not an open relay
+ * to the API (with the server API key and headers).
  */
 export default defineEventHandler(async (event) => {
+    const method = event.method
+
+    if (!ALLOWED_METHODS.includes(method)) {
+        setResponseHeader(event, 'allow', ALLOWED_METHODS.join(', '))
+        throw createError({ statusCode: 405, statusMessage: 'Method not allowed' })
+    }
+
     const { routePrefix } = useRuntimeConfig(event).public.realm
     const proxyPrefix = joinURL(routePrefix, 'proxy')
     const url = getRequestURL(event)
@@ -31,6 +41,13 @@ export default defineEventHandler(async (event) => {
 
     if (!isSafeApiPath(apiPath)) {
         throw createError({ statusCode: 400, statusMessage: 'Invalid API path' })
+    }
+
+    const realmPath = getRequestHeader(event, REALM_PATH_HEADER)
+    const credentials = realmPath ? getRealmCredentials(event.context.roadizRealm, realmPath) : undefined
+
+    if (!credentials) {
+        throw createError({ statusCode: 403, statusMessage: 'No realm credentials for this page' })
     }
 
     const headers = getRoadizHeaders(event)
@@ -41,28 +58,23 @@ export default defineEventHandler(async (event) => {
         if (value) headers.set(name, value)
     }
 
-    const realmPath = getRequestHeader(event, REALM_PATH_HEADER)
-    const credentials = realmPath ? getRealmCredentials(event.context.roadizRealm, realmPath) : undefined
     let target = getRoadizUrl(event, apiPath) + url.search
 
-    if (credentials && 'password' in credentials && getQuery(target).password === undefined) {
+    if ('password' in credentials && getQuery(target).password === undefined) {
         target = withQuery(target, { password: credentials.password })
     }
 
     // a preview token sent by the browser wins over the user JWT
-    if (credentials && 'token' in credentials && !headers.has('authorization')) {
+    if ('token' in credentials && !headers.has('authorization')) {
         headers.set('authorization', `Bearer ${credentials.token}`)
     }
 
-    const method = event.method
-    const rawBody = method === 'GET' || method === 'HEAD' ? undefined : await readRawBody(event, false)
-    const body = rawBody ? new Uint8Array(rawBody) : undefined
-    const response = await fetch(target, { method, headers, body, redirect: 'manual' }).catch(() => {
+    const response = await fetch(target, { method, headers, redirect: 'manual' }).catch(() => {
         throw createError({ statusCode: 502, statusMessage: 'Roadiz API request failed' })
     })
 
-    // expired JWT
-    if (response.status === 401 && credentials && 'token' in credentials) {
+    // revoked JWT (an expired one is forgotten by the session middleware)
+    if (response.status === 401 && 'token' in credentials) {
         const session = await useRealmSession(event)
 
         await session.update({ token: undefined })

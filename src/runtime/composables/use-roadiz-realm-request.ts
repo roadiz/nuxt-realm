@@ -37,7 +37,8 @@ function hasPasswordParam(context: FetchContext): boolean {
  * - server side, the credentials read from the session are added to the request (`password` query or `Authorization` header);
  * - client side, the request is sent to the module proxy, which adds them: the browser never knows them.
  *
- * Only requests with a relative URL (resolved with `baseURL`) are handled.
+ * Only read requests (GET / HEAD) with a relative URL (resolved with `baseURL`) are handled.
+ * The page is identified by the current route path: the same key as `<RoadizRealm>`.
  */
 export function useRoadizRealmRequest() {
     const router = useRouter()
@@ -47,6 +48,10 @@ export function useRoadizRealmRequest() {
 
     function onRequest(context: FetchContext) {
         if (typeof context.request !== 'string' || hasProtocol(context.request)) return
+
+        const method = (context.options.method || 'GET').toUpperCase()
+
+        if (method !== 'GET' && method !== 'HEAD') return
 
         const path = normalizeRealmPath(router.currentRoute.value.path)
 

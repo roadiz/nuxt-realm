@@ -1,14 +1,17 @@
 import { createError, defineEventHandler, readBody } from 'h3'
 import { useRuntimeConfig } from '#imports'
 import type { RealmSessionResponse } from '../../types'
-import { toRealmState } from '../../utils/realm'
+import { fitRealmSession, toRealmState } from '../../utils/realm'
 import { fetchRoadiz } from '../utils/roadiz'
+import { assertSameOriginJsonRequest } from '../utils/request'
 import { useRealmSession } from '../utils/session'
 
 /**
  * Authenticates a Roadiz user (`Bearer` scheme) and stores the JWT.
  */
 export default defineEventHandler(async (event): Promise<RealmSessionResponse> => {
+    assertSameOriginJsonRequest(event)
+
     const body = await readBody<{ username?: unknown, password?: unknown }>(event)
     const username = body?.username
     const password = body?.password
@@ -29,7 +32,11 @@ export default defineEventHandler(async (event): Promise<RealmSessionResponse> =
 
     const session = await useRealmSession(event)
 
-    await session.update({ token: response.token })
+    const data = fitRealmSession({ ...session.data, token: response.token })
+
+    if (!data) throw createError({ statusCode: 413, statusMessage: 'Realm session too large' })
+
+    await session.update(data)
 
     event.context.roadizRealm = session.data
 

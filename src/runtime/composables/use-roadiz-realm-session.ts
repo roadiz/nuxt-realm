@@ -15,9 +15,12 @@ export interface RoadizRealmSession {
     loggedIn: ComputedRef<boolean>
     /** Fetches the session state again. */
     fetch: () => Promise<RealmSessionResponse>
-    /** Checks a realm password for the page at `path`, then sends it with the requests of this page. */
-    authWithPassword: (path: string, password: string) => Promise<RealmSessionResponse>
-    /** Sends the stored credentials of `realmId` with the requests of the page at `path`. */
+    /**
+     * Checks a realm password against the web response of `path`, then sends it with the requests
+     * of the page at `routePath` (defaults to `path`).
+     */
+    authWithPassword: (path: string, password: string, routePath?: string) => Promise<RealmSessionResponse>
+    /** Sends the stored credentials of `realmId` with the requests of the page at the route path `path`. */
     attach: (path: string, realmId: string) => Promise<RealmSessionResponse>
     /** Authenticates a Roadiz user (`Bearer` scheme). */
     login: (credentials: RealmLoginCredentials) => Promise<RealmSessionResponse>
@@ -51,7 +54,7 @@ export function useRoadizRealmSession(): RoadizRealmSession {
         state: computed(() => state.value),
         loggedIn: computed(() => state.value.loggedIn),
         fetch: () => call('session'),
-        authWithPassword: (path: string, password: string) => call('password', { path, password }),
+        authWithPassword: (path: string, password: string, routePath?: string) => call('password', { path, password, routePath }),
         attach: (path: string, realmId: string) => call('attach', { path, realmId }),
         login: (credentials: RealmLoginCredentials) => call('login', { ...credentials }),
         logout: () => call('logout', {}),

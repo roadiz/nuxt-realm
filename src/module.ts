@@ -101,6 +101,13 @@ export default defineNuxtModule<ModuleOptions>({
         })
 
         // Server
+        // The module routes are per-user: never cached by Nitro, even under a `/**` `swr` / `isr` / `cache` rule
+        // (the cached handler would also drop the request headers the proxy relies on).
+        const routesPattern = joinURL(options.routePrefix, '**')
+
+        nuxt.options.routeRules ||= {}
+        nuxt.options.routeRules[routesPattern] = { ...nuxt.options.routeRules[routesPattern], cache: false }
+
         addServerHandler({
             middleware: true,
             handler: resolver.resolve('./runtime/server/middleware/realm-session'),
